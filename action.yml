@@ -1,0 +1,72 @@
+name: GitHub YouTrack integration
+description: Link technical pull requests, mirror review activity, and complete YouTrack tasks
+inputs:
+  mode:
+    description: Integration operation (link, activity, complete)
+    required: true
+  project:
+    description: YouTrack project short name
+    required: true
+  youtrack-token:
+    description: YouTrack API token
+    required: true
+  github-token:
+    description: GitHub API token (link and activity modes)
+    required: false
+  youtrack-url:
+    description: YouTrack service origin
+    required: false
+    default: https://infrastructure.youtrack.cloud
+  pr-number:
+    description: Pull request number (required for link)
+    required: false
+  review-event:
+    description: Pull request lifecycle event
+    required: false
+  complete-on-merge:
+    description: Add the completion label to a linked pull request
+    required: false
+    default: 'false'
+  summary:
+    description: Optional summary for a new task
+    required: false
+  description-file:
+    description: Optional file containing an issue report
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Reconcile GitHub and YouTrack
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        YOUTRACK_TOKEN: ${{ inputs.youtrack-token }}
+        YOUTRACK_PROJECT: ${{ inputs.project }}
+        YOUTRACK_URL: ${{ inputs.youtrack-url }}
+        INTEGRATION_MODE: ${{ inputs.mode }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        REVIEW_EVENT: ${{ inputs.review-event }}
+        COMPLETE_ON_MERGE: ${{ inputs.complete-on-merge }}
+        SUGGESTED_SUMMARY: ${{ inputs.summary }}
+        DESCRIPTION_FILE: ${{ inputs.description-file }}
+        INTEGRATION_DIR: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        case "$INTEGRATION_MODE" in
+          link)
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo '::error::A PR number is required'; exit 1; }
+            args=("$PR_NUMBER")
+            [[ -z "$REVIEW_EVENT" || "$REVIEW_EVENT" == edited ]] || args+=(--review-event "$REVIEW_EVENT")
+            [[ "$COMPLETE_ON_MERGE" != true ]] || args+=(--complete-on-merge)
+            [[ -z "$SUGGESTED_SUMMARY" ]] || args+=(--summary "$SUGGESTED_SUMMARY")
+            [[ -z "$DESCRIPTION_FILE" ]] || args+=(--description-file "$DESCRIPTION_FILE")
+            python3 "$INTEGRATION_DIR/src/link.py" "${args[@]}"
+            ;;
+          activity)
+            python3 "$INTEGRATION_DIR/src/activity.py" --event "$GITHUB_EVENT_NAME" --payload "$GITHUB_EVENT_PATH"
+            ;;
+          complete)
+            python3 "$INTEGRATION_DIR/src/complete.py"
+            ;;
+          *) echo '::error::Expected link, activity, or complete mode'; exit 1 ;;
+        esac

@@ -1,0 +1,8 @@
+{
+  "name": "github-youtrack-pr-title-sync",
+  "title": "GitHub pull request title synchronization",
+  "description": "Keep linked GitHub pull request titles aligned with YouTrack tasks.",
+  "version": "1.0.0",
+  "minYouTrackVersion": "2026.2.0",
+  "$schema": "https://json.schemastore.org/youtrack-app.json"
+}

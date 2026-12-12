@@ -2,8 +2,38 @@
 
 import json
 import os
+import time
+from urllib.error import HTTPError, URLError
 
 from common import CANONICAL_TITLE, COMPLETE_ON_MERGE, ISSUE_URL, LINK, youtrack
+
+RETRY_DELAYS = (1, 2, 4)
+
+
+def transient(error):
+    """Retry network failures and HTTP statuses that may recover."""
+    if isinstance(error, HTTPError):
+        return error.code in (408, 429, 500, 502, 503, 504)
+    return isinstance(error, (URLError, ConnectionError, TimeoutError))
+
+
+def is_closed(issue_id):
+    """Read and verify the task status, retrying transient read failures."""
+    attempt = 0
+    while True:
+        try:
+            issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields(name,value(name))")
+            if issue["idReadable"].lower() != issue_id.lower():
+                raise ValueError("Task identity mismatch")
+            return any(
+                field.get("name") == "Status" and (field.get("value") or {}).get("name") == "Closed"
+                for field in issue.get("customFields") or []
+            )
+        except (URLError, ConnectionError, TimeoutError) as error:
+            if not transient(error) or attempt == len(RETRY_DELAYS):
+                raise
+            time.sleep(RETRY_DELAYS[attempt])
+            attempt += 1
 
 
 def complete(event):
@@ -20,20 +50,27 @@ def complete(event):
     issue_id = body.group(1)
     if (pr.get("body") or "").strip() != ISSUE_URL + issue_id:
         raise ValueError("The PR body must contain only the canonical issue URL")
-    issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields(name,value(name))")
-    if issue["idReadable"].lower() != issue_id.lower():
-        raise ValueError("Task identity mismatch")
-    if any(
-        field.get("name") == "Status" and (field.get("value") or {}).get("name") == "Closed" for field in issue.get("customFields") or []
-    ):
+    if is_closed(issue_id):
         print(f"{issue_id} already Closed")
         return
-    youtrack(
-        f"/api/issues/{issue_id}?fields=idReadable",
-        "POST",
-        {"customFields": [{"name": "Status", "$type": "StateIssueCustomField", "value": {"name": "Closed"}}]},
-    )
-    print(f"{issue_id} marked Closed")
+    for attempt in range(len(RETRY_DELAYS) + 1):
+        try:
+            youtrack(
+                f"/api/issues/{issue_id}?fields=idReadable",
+                "POST",
+                {"customFields": [{"name": "Status", "$type": "StateIssueCustomField", "value": {"name": "Closed"}}]},
+            )
+            print(f"{issue_id} marked Closed")
+            return
+        except (URLError, ConnectionError, TimeoutError) as error:
+            if not transient(error):
+                raise
+            if is_closed(issue_id):
+                print(f"{issue_id} already Closed")
+                return
+            if attempt == len(RETRY_DELAYS):
+                raise
+            time.sleep(RETRY_DELAYS[attempt])
 
 
 if __name__ == "__main__":

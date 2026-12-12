@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "GitHub repository integration",
+  "properties": {
+    "githubRepository": {
+      "type": "string",
+      "title": "GitHub owner/repository",
+      "x-scope": "PROJECT"
+    },
+    "githubToken": {
+      "type": "string",
+      "format": "secret",
+      "title": "GitHub pull-request token",
+      "x-scope": "PROJECT"
+    },
+    "youtrackUrl": {
+      "type": "string",
+      "title": "YouTrack service URL",
+      "x-scope": "GLOBAL"
+    }
+  },
+  "required": ["githubRepository", "githubToken", "youtrackUrl"]
+}

@@ -1,0 +1,24 @@
+name: Validate integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate Python
+        run: |
+          python3 -m compileall -q src
+      - name: Validate YouTrack app
+        run: |
+          python3 -m json.tool youtrack/pr-title-sync/manifest.json > /dev/null
+          python3 -m json.tool youtrack/pr-title-sync/settings.json > /dev/null
+          node --check youtrack/pr-title-sync/sync.js

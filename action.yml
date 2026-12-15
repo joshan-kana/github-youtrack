@@ -14,17 +14,38 @@ inputs:
     description: GitHub API token (link and activity modes)
     required: false
   youtrack-url:
-    description: YouTrack service origin
+    description: YouTrack service URL (may include a self-hosted context path)
+    required: true
+  state-field:
+    description: State field name (optional if the project has exactly one state field)
     required: false
-    default: https://infrastructure.youtrack.cloud
+  active-state:
+    description: Unresolved state used by link mode when status sync is enabled
+    required: false
+  review-state:
+    description: Optional unresolved state for review readiness; omit to keep all PRs in active-state
+    required: false
+  completed-state:
+    description: Resolved state indicating successful completion (required for complete mode)
+    required: false
+  protected-states:
+    description: Optional newline-separated unresolved states protected from completion on merge
+    required: false
+  status-sync-label:
+    description: GitHub label used to include or exclude PRs from status synchronization
+    required: false
+  status-sync-mode:
+    description: Use opt-in to sync labeled PRs or opt-out to sync PRs without the label
+    required: false
+    default: opt-in
   pr-number:
     description: Pull request number (required for link)
     required: false
   review-event:
     description: Pull request lifecycle event
     required: false
-  complete-on-merge:
-    description: Add the completion label to a linked pull request
+  add-status-sync-label:
+    description: Add the configured status synchronization label to a linked pull request
     required: false
     default: 'false'
   summary:
@@ -43,10 +64,17 @@ runs:
         YOUTRACK_TOKEN: ${{ inputs.youtrack-token }}
         YOUTRACK_PROJECT: ${{ inputs.project }}
         YOUTRACK_URL: ${{ inputs.youtrack-url }}
+        YOUTRACK_STATE_FIELD: ${{ inputs.state-field }}
+        YOUTRACK_ACTIVE_STATE: ${{ inputs.active-state }}
+        YOUTRACK_REVIEW_STATE: ${{ inputs.review-state }}
+        YOUTRACK_COMPLETED_STATE: ${{ inputs.completed-state }}
+        YOUTRACK_PROTECTED_STATES: ${{ inputs.protected-states }}
+        STATUS_SYNC_LABEL: ${{ inputs.status-sync-label }}
+        STATUS_SYNC_MODE: ${{ inputs.status-sync-mode }}
         INTEGRATION_MODE: ${{ inputs.mode }}
         PR_NUMBER: ${{ inputs.pr-number }}
         REVIEW_EVENT: ${{ inputs.review-event }}
-        COMPLETE_ON_MERGE: ${{ inputs.complete-on-merge }}
+        ADD_STATUS_SYNC_LABEL: ${{ inputs.add-status-sync-label }}
         SUGGESTED_SUMMARY: ${{ inputs.summary }}
         DESCRIPTION_FILE: ${{ inputs.description-file }}
         INTEGRATION_DIR: ${{ github.action_path }}
@@ -57,7 +85,7 @@ runs:
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo '::error::A PR number is required'; exit 1; }
             args=("$PR_NUMBER")
             [[ -z "$REVIEW_EVENT" || "$REVIEW_EVENT" == edited ]] || args+=(--review-event "$REVIEW_EVENT")
-            [[ "$COMPLETE_ON_MERGE" != true ]] || args+=(--complete-on-merge)
+            [[ "$ADD_STATUS_SYNC_LABEL" != true ]] || args+=(--add-status-sync-label)
             [[ -z "$SUGGESTED_SUMMARY" ]] || args+=(--summary "$SUGGESTED_SUMMARY")
             [[ -z "$DESCRIPTION_FILE" ]] || args+=(--description-file "$DESCRIPTION_FILE")
             python3 "$INTEGRATION_DIR/src/link.py" "${args[@]}"

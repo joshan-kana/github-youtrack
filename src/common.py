@@ -6,7 +6,10 @@ import re
 import urllib.parse
 import urllib.request
 
-BASE = os.environ.get("YOUTRACK_URL", "https://infrastructure.youtrack.cloud").rstrip("/")
+BASE = os.environ.get("YOUTRACK_URL", "").strip().rstrip("/")
+url = urllib.parse.urlsplit(BASE)
+if url.scheme not in ("http", "https") or not url.netloc or url.query or url.fragment or url.username or url.password:
+    raise ValueError("YOUTRACK_URL must be a YouTrack HTTP(S) service URL without credentials or query")
 PROJECT = os.environ["YOUTRACK_PROJECT"]
 REPO = os.environ["GITHUB_REPOSITORY"]
 if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", PROJECT):
@@ -19,7 +22,20 @@ ISSUE_ID = rf"{re.escape(PROJECT)}-[1-9][0-9]*"
 LINK = re.compile(rf"{re.escape(ISSUE_URL)}({ISSUE_ID})\b", re.IGNORECASE)
 TITLE = re.compile(rf"\b({ISSUE_ID})\b", re.IGNORECASE)
 CANONICAL_TITLE = re.compile(rf"^({ISSUE_ID}): ", re.IGNORECASE)
-COMPLETE_ON_MERGE = "complete-issue-on-merge"
+STATUS_SYNC_LABEL = os.environ.get("STATUS_SYNC_LABEL", "").strip()
+STATUS_SYNC_MODE = os.environ.get("STATUS_SYNC_MODE", "opt-in").strip()
+
+
+def status_sync_enabled(labels):
+    """Determine whether the repository's synchronization label includes or excludes the PR."""
+    if STATUS_SYNC_MODE not in ("opt-in", "opt-out"):
+        raise ValueError("status-sync-mode must be opt-in or opt-out")
+    if not STATUS_SYNC_LABEL:
+        if STATUS_SYNC_MODE == "opt-out":
+            raise ValueError("status-sync-label is required for opt-out mode")
+        return False
+    labeled = any(label.get("name") == STATUS_SYNC_LABEL for label in labels)
+    return labeled if STATUS_SYNC_MODE == "opt-in" else not labeled
 
 
 def youtrack(path, method="GET", data=None):

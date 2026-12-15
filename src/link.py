@@ -10,15 +10,17 @@ import sys
 import urllib.parse
 
 from common import (
-    COMPLETE_ON_MERGE,
+    STATUS_SYNC_LABEL,
     ISSUE_URL,
     LINK,
     PROJECT,
     REPO,
     TITLE,
     project_id,
+    status_sync_enabled,
     youtrack,
 )
+from lifecycle import resolve_lifecycle
 
 REVIEW_LINK = re.compile(rf"(?m)^- \[PR #(\d+)\]\({re.escape('https://github.com/' + REPO + '/pull/')}\1\)$")
 
@@ -123,35 +125,37 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, is_draft):
-    """Synchronize the issue with the PR's current review readiness."""
-    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(name))")
-
-    current, target = ("Review", "In Progress") if is_draft else ("In Progress", "Review")
-    if not any(
-        field["name"] == "Status" and (field.get("value") or {}).get("name") == current for field in issue.get("customFields") or []
-    ):
+def sync_review_status(issue_id, is_draft, lifecycle):
+    """Move only between the project's active and review states, when configured."""
+    if "review" not in lifecycle.states:
         return
+    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields($type,name,value(id,name,isResolved))")
+    fields = [field for field in issue.get("customFields") or [] if field.get("name") == lifecycle.field_name]
+    if len(fields) != 1:
+        print(f"Review state sync skipped for {issue_id}: state field unavailable")
+        return
+    if fields[0].get("$type") != "StateIssueCustomField":
+        print(f"Review state sync skipped for {issue_id}: field does not support direct state updates")
+        return
+    if fields[0].get("value") is None:
+        print(f"Review state sync skipped for {issue_id}: state has no value")
+        return
+    current = lifecycle.current(issue)
+    previous, target = ("review", "active") if is_draft else ("active", "review")
+    if current["id"] != lifecycle.states[previous]["id"]:
+        return
+    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update(target))
 
-    youtrack(
-        f"/api/issues/{issue_id}?fields=idReadable",
-        "POST",
-        {
-            "customFields": [
-                {
-                    "name": "Status",
-                    "$type": "StateIssueCustomField",
-                    "value": {"name": target},
-                }
-            ],
-        },
-    )
 
-
-def link(number, complete=False, suggested_summary=None, review_event=None, generated_description=None):
+def link(number, add_label=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
+    if add_label and not STATUS_SYNC_LABEL:
+        raise ValueError("status-sync-label is required to add the label")
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url,labels")
+    labels = pr["labels"] + ([{"name": STATUS_SYNC_LABEL}] if add_label else [])
+    sync_status = status_sync_enabled(labels)
+    lifecycle = resolve_lifecycle("active") if sync_status else None
     source = pr["url"]
     body = pr.get("body") or ""
     linked = LINK.search(body)
@@ -162,33 +166,26 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
         description = body.strip()
         if description:
             description += "\n\n"
-        issue = youtrack(
-            "/api/issues?fields=idReadable",
-            "POST",
-            {
-                "project": {"id": project_id()},
-                "summary": suggested_summary or pr["title"],
-                "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
-                "customFields": [
-                    {
-                        "name": "Status",
-                        "$type": "StateIssueCustomField",
-                        "value": {"name": "In Progress" if pr["isDraft"] else "Review"},
-                    }
-                ],
-            },
-        )
+        payload = {
+            "project": {"id": lifecycle.project if lifecycle else project_id()},
+            "summary": suggested_summary or pr["title"],
+            "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
+        }
+        if lifecycle:
+            state = "active" if pr["isDraft"] or "review" not in lifecycle.states else "review"
+            payload.update(lifecycle.update(state))
+        issue = youtrack("/api/issues?fields=idReadable,summary", "POST", payload)
         issue_id = issue["idReadable"]
         body = ""
-
-    issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary")
+    else:
+        issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary")
     if issue["idReadable"].lower() != issue_id.lower():
         raise ValueError("Task identity mismatch")
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
-        sync_review_status(issue_id, pr["isDraft"])
+    if review_event and sync_status:
+        sync_review_status(issue_id, pr["isDraft"], lifecycle)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")
@@ -202,8 +199,8 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     if body.strip() != url:
         preserve_description(issue_id, source, body)
         changes.extend(["--body", url])
-    if complete:
-        changes.extend(["--add-label", COMPLETE_ON_MERGE])
+    if add_label:
+        changes.extend(["--add-label", STATUS_SYNC_LABEL])
     if changes:
         subprocess.run(
             [
@@ -223,13 +220,13 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("number", type=int)
-    parser.add_argument("--complete-on-merge", action="store_true")
+    parser.add_argument("--add-status-sync-label", action="store_true")
     parser.add_argument("--summary")
     parser.add_argument("--description", help="Markdown description, or - to read from stdin")
     parser.add_argument("--description-file", help="Path to a Markdown description")
     parser.add_argument(
         "--review-event",
-        choices=("opened", "reopened", "labeled", "ready_for_review", "converted_to_draft"),
+        choices=("opened", "reopened", "labeled", "unlabeled", "ready_for_review", "converted_to_draft"),
     )
     args = parser.parse_args()
     if not os.environ.get("YOUTRACK_TOKEN"):
@@ -240,4 +237,4 @@ if __name__ == "__main__":
     if args.description_file is not None:
         with open(args.description_file, encoding="utf-8") as report:
             description = report.read()
-    link(args.number, args.complete_on_merge, args.summary, args.review_event, description)
+    link(args.number, args.add_status_sync_label, args.summary, args.review_event, description)

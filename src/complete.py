@@ -5,7 +5,8 @@ import os
 import time
 from urllib.error import HTTPError, URLError
 
-from common import CANONICAL_TITLE, COMPLETE_ON_MERGE, ISSUE_URL, LINK, youtrack
+from common import CANONICAL_TITLE, ISSUE_URL, LINK, STATUS_SYNC_LABEL, status_sync_enabled, youtrack
+from lifecycle import resolve_lifecycle
 
 RETRY_DELAYS = (1, 2, 4)
 
@@ -17,31 +18,28 @@ def transient(error):
     return isinstance(error, (URLError, ConnectionError, TimeoutError))
 
 
-def is_closed(issue_id):
-    """Read and verify the task status, retrying transient read failures."""
-    attempt = 0
-    while True:
+def current_state(issue_id, lifecycle):
+    """Read and verify the state, retrying transient failures."""
+    for attempt in range(len(RETRY_DELAYS) + 1):
         try:
-            issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields(name,value(name))")
+            issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields($type,name,value(id,name,isResolved))")
             if issue["idReadable"].lower() != issue_id.lower():
                 raise ValueError("Task identity mismatch")
-            return any(
-                field.get("name") == "Status" and (field.get("value") or {}).get("name") == "Closed"
-                for field in issue.get("customFields") or []
-            )
+            return lifecycle.current(issue)
         except (URLError, ConnectionError, TimeoutError) as error:
             if not transient(error) or attempt == len(RETRY_DELAYS):
                 raise
             time.sleep(RETRY_DELAYS[attempt])
-            attempt += 1
 
 
 def complete(event):
-    """Complete an explicitly linked and labeled merged pull request."""
+    """Complete an eligible merge without overriding protected or resolved outcomes."""
     pr = event.get("pull_request") or {}
     if not pr.get("merged"):
         return
-    if not any(label.get("name") == COMPLETE_ON_MERGE for label in pr.get("labels") or []):
+    if not STATUS_SYNC_LABEL:
+        raise ValueError("status-sync-label is required for completion mode")
+    if not status_sync_enabled(pr.get("labels") or []):
         return
     title = CANONICAL_TITLE.match(pr.get("title") or "")
     body = LINK.fullmatch((pr.get("body") or "").strip())
@@ -50,25 +48,24 @@ def complete(event):
     issue_id = body.group(1)
     if (pr.get("body") or "").strip() != ISSUE_URL + issue_id:
         raise ValueError("The PR body must contain only the canonical issue URL")
-    if is_closed(issue_id):
-        print(f"{issue_id} already Closed")
-        return
+
+    lifecycle = resolve_lifecycle("completed")
+    completed = lifecycle.states["completed"]["id"]
     for attempt in range(len(RETRY_DELAYS) + 1):
+        state = current_state(issue_id, lifecycle)
+        if state["id"] == completed:
+            print(f"{issue_id} already completed")
+            return
+        if state["isResolved"]:
+            raise ValueError(f"{issue_id} is already resolved as {state['name']!r}; refusing to change its outcome")
+        if state["id"] in lifecycle.protected_ids:
+            raise ValueError(f"{issue_id} is in protected state {state['name']!r}; manual completion is required")
         try:
-            youtrack(
-                f"/api/issues/{issue_id}?fields=idReadable",
-                "POST",
-                {"customFields": [{"name": "Status", "$type": "StateIssueCustomField", "value": {"name": "Closed"}}]},
-            )
-            print(f"{issue_id} marked Closed")
+            youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update("completed"))
+            print(f"{issue_id} completed")
             return
         except (URLError, ConnectionError, TimeoutError) as error:
-            if not transient(error):
-                raise
-            if is_closed(issue_id):
-                print(f"{issue_id} already Closed")
-                return
-            if attempt == len(RETRY_DELAYS):
+            if not transient(error) or attempt == len(RETRY_DELAYS):
                 raise
             time.sleep(RETRY_DELAYS[attempt])
 

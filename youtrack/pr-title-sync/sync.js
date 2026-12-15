@@ -16,13 +16,13 @@ exports.rule = entities.Issue.onChange({
   action: (ctx) => {
     const issue = ctx.issue;
     const repository = ctx.settings.githubRepository;
-    const youtrackUrl = (ctx.settings.youtrackUrl || "").replace(/\/$/, "");
+    const youtrackUrl = (ctx.settings.youtrackUrl || "").trim().replace(/\/+$/, "");
     if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository || "") ||
-        !/^https:\/\/[^/]+$/.test(youtrackUrl) || !ctx.settings.githubToken) {
+        !/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/.test(youtrackUrl) || !ctx.settings.githubToken) {
       console.warn("GitHub project settings are incomplete");
       return;
     }
-    const issueId = issue.id.toLowerCase();
+    const issueId = issue.id;
     console.log("Synchronizing linked review titles for " + issueId);
     ctx.store("issueId", issueId);
     ctx.store("repository", repository);

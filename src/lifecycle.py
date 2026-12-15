@@ -5,7 +5,7 @@ import urllib.parse
 
 from common import project_id, youtrack
 
-ROLES = ("active", "review", "completed")
+ROLES = ("active", "completed")
 
 
 def pages(path, fields):
@@ -23,10 +23,11 @@ def pages(path, fields):
 
 
 class Lifecycle:
-    def __init__(self, project, field_name, states):
+    def __init__(self, project, field_name, states, protected_ids):
         self.project = project
         self.field_name = field_name
         self.states = states
+        self.protected_ids = protected_ids
 
     def update(self, role):
         return {
@@ -60,8 +61,13 @@ def resolve_lifecycle():
         if not name:
             raise ValueError(f"YOUTRACK_{role.upper()}_STATE must be configured")
         configured[role] = name
-    if len(set(configured.values())) != len(configured):
-        raise ValueError("Active, review, and completed states must be distinct")
+    review = os.environ.get("YOUTRACK_REVIEW_STATE", "").strip()
+    if review:
+        configured["review"] = review
+    protected_names = [name.strip() for name in os.environ.get("YOUTRACK_PROTECTED_STATES", "").splitlines() if name.strip()]
+    roles = list(configured.items()) + [("protected", name) for name in protected_names]
+    if len({name for _, name in roles}) != len(roles):
+        raise ValueError("Lifecycle roles and protected states must have distinct names")
 
     project_key = project_id()
     project = urllib.parse.quote(project_key, safe="")
@@ -102,12 +108,16 @@ def resolve_lifecycle():
         )
     )
     result = {}
-    for role, name in configured.items():
+    protected_ids = set()
+    for role, name in roles:
         matches = [state for state in states if state.get("name") == name and not state.get("archived")]
         if len(matches) != 1 or not matches[0].get("id"):
             raise ValueError(f"Configured {role} state {name!r} is missing, archived, or ambiguous")
         resolved = matches[0].get("isResolved")
         if not isinstance(resolved, bool) or resolved != (role == "completed"):
             raise ValueError(f"Configured {role} state {name!r} has an incompatible resolution flag")
-        result[role] = matches[0]
-    return Lifecycle(project_key, field["field"]["name"], result)
+        if role == "protected":
+            protected_ids.add(matches[0]["id"])
+        else:
+            result[role] = matches[0]
+    return Lifecycle(project_key, field["field"]["name"], result, protected_ids)

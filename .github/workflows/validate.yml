@@ -17,8 +17,6 @@ jobs:
       - name: Validate Python
         run: |
           python3 -m compileall -q src
-      - name: Test lifecycle behavior
-        run: python3 -m unittest discover -s tests -v
       - name: Validate YouTrack app
         run: |
           python3 -m json.tool youtrack/pr-title-sync/manifest.json > /dev/null

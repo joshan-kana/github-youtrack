@@ -124,8 +124,10 @@ def link_review(issue_id, number, source, generated_description=None):
 
 
 def sync_review_status(issue_id, is_draft, lifecycle):
-    """Move only between the project's active and review states."""
-    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(id,name,isResolved))")
+    """Move only between the project's active and review states, when configured."""
+    if "review" not in lifecycle.states:
+        return
+    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields($type,name,value(id,name,isResolved))")
     current = lifecycle.current(issue)
     previous, target = ("review", "active") if is_draft else ("active", "review")
     if current["id"] != lifecycle.states[previous]["id"]:
@@ -155,15 +157,16 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
                 "project": {"id": lifecycle.project},
                 "summary": suggested_summary or pr["title"],
                 "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
-                **lifecycle.update("active" if pr["isDraft"] else "review"),
+                **lifecycle.update("active" if pr["isDraft"] or "review" not in lifecycle.states else "review"),
             },
         )
         issue_id = issue["idReadable"]
         body = ""
 
-    issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary")
+    issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary,customFields($type,name,value(id,name,isResolved))")
     if issue["idReadable"].lower() != issue_id.lower():
         raise ValueError("Task identity mismatch")
+    lifecycle.current(issue)
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)

@@ -22,7 +22,7 @@ def current_state(issue_id, lifecycle):
     """Read and verify the state, retrying transient failures."""
     for attempt in range(len(RETRY_DELAYS) + 1):
         try:
-            issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields(name,value(id,name,isResolved))")
+            issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,customFields($type,name,value(id,name,isResolved))")
             if issue["idReadable"].lower() != issue_id.lower():
                 raise ValueError("Task identity mismatch")
             return lifecycle.current(issue)
@@ -33,7 +33,7 @@ def current_state(issue_id, lifecycle):
 
 
 def complete(event):
-    """Complete only eligible active/review tasks after a labeled merge."""
+    """Complete a labeled merge without overriding protected or resolved outcomes."""
     pr = event.get("pull_request") or {}
     if not pr.get("merged"):
         return
@@ -48,16 +48,16 @@ def complete(event):
         raise ValueError("The PR body must contain only the canonical issue URL")
 
     lifecycle = resolve_lifecycle()
-    eligible = {lifecycle.states["active"]["id"], lifecycle.states["review"]["id"]}
     completed = lifecycle.states["completed"]["id"]
     for attempt in range(len(RETRY_DELAYS) + 1):
         state = current_state(issue_id, lifecycle)
         if state["id"] == completed:
             print(f"{issue_id} already completed")
             return
-        if state["isResolved"] or state["id"] not in eligible:
-            print(f"{issue_id} left unchanged in {state['name']!r}: not eligible for automatic completion")
-            return
+        if state["isResolved"]:
+            raise ValueError(f"{issue_id} is already resolved as {state['name']!r}; refusing to change its outcome")
+        if state["id"] in lifecycle.protected_ids:
+            raise ValueError(f"{issue_id} is in protected state {state['name']!r}; manual completion is required")
         try:
             youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update("completed"))
             print(f"{issue_id} completed")

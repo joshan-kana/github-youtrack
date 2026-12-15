@@ -23,10 +23,13 @@ inputs:
     description: Unresolved state for work in progress (required for link and complete)
     required: false
   review-state:
-    description: Unresolved state for work under review (required for link and complete)
+    description: Optional unresolved state for review readiness; omit to keep all PRs in active-state
     required: false
   completed-state:
     description: Resolved state indicating successful completion (required for link and complete)
+    required: false
+  protected-states:
+    description: Optional newline-separated unresolved states protected from completion on merge
     required: false
   completion-label:
     description: GitHub label that opts a PR into task completion on merge
@@ -62,6 +65,7 @@ runs:
         YOUTRACK_ACTIVE_STATE: ${{ inputs.active-state }}
         YOUTRACK_REVIEW_STATE: ${{ inputs.review-state }}
         YOUTRACK_COMPLETED_STATE: ${{ inputs.completed-state }}
+        YOUTRACK_PROTECTED_STATES: ${{ inputs.protected-states }}
         COMPLETE_ON_MERGE_LABEL: ${{ inputs.completion-label }}
         INTEGRATION_MODE: ${{ inputs.mode }}
         PR_NUMBER: ${{ inputs.pr-number }}

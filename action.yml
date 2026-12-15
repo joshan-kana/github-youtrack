@@ -15,8 +15,23 @@ inputs:
     required: false
   youtrack-url:
     description: YouTrack service origin
+    required: true
+  state-field:
+    description: State field name (optional if the project has exactly one state field)
     required: false
-    default: https://infrastructure.youtrack.cloud
+  active-state:
+    description: Unresolved state for work in progress (required for link and complete)
+    required: false
+  review-state:
+    description: Unresolved state for work under review (required for link and complete)
+    required: false
+  completed-state:
+    description: Resolved state indicating successful completion (required for link and complete)
+    required: false
+  completion-label:
+    description: GitHub label that opts a PR into task completion on merge
+    required: false
+    default: complete-issue-on-merge
   pr-number:
     description: Pull request number (required for link)
     required: false
@@ -43,6 +58,11 @@ runs:
         YOUTRACK_TOKEN: ${{ inputs.youtrack-token }}
         YOUTRACK_PROJECT: ${{ inputs.project }}
         YOUTRACK_URL: ${{ inputs.youtrack-url }}
+        YOUTRACK_STATE_FIELD: ${{ inputs.state-field }}
+        YOUTRACK_ACTIVE_STATE: ${{ inputs.active-state }}
+        YOUTRACK_REVIEW_STATE: ${{ inputs.review-state }}
+        YOUTRACK_COMPLETED_STATE: ${{ inputs.completed-state }}
+        COMPLETE_ON_MERGE_LABEL: ${{ inputs.completion-label }}
         INTEGRATION_MODE: ${{ inputs.mode }}
         PR_NUMBER: ${{ inputs.pr-number }}
         REVIEW_EVENT: ${{ inputs.review-event }}

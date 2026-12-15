@@ -6,7 +6,10 @@ import re
 import urllib.parse
 import urllib.request
 
-BASE = os.environ.get("YOUTRACK_URL", "https://infrastructure.youtrack.cloud").rstrip("/")
+BASE = os.environ.get("YOUTRACK_URL", "").strip().rstrip("/")
+url = urllib.parse.urlsplit(BASE)
+if url.scheme not in ("http", "https") or not url.netloc or url.query or url.fragment or url.username or url.password:
+    raise ValueError("YOUTRACK_URL must be a YouTrack HTTP(S) service URL without credentials or query")
 PROJECT = os.environ["YOUTRACK_PROJECT"]
 REPO = os.environ["GITHUB_REPOSITORY"]
 if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", PROJECT):
@@ -19,7 +22,7 @@ ISSUE_ID = rf"{re.escape(PROJECT)}-[1-9][0-9]*"
 LINK = re.compile(rf"{re.escape(ISSUE_URL)}({ISSUE_ID})\b", re.IGNORECASE)
 TITLE = re.compile(rf"\b({ISSUE_ID})\b", re.IGNORECASE)
 CANONICAL_TITLE = re.compile(rf"^({ISSUE_ID}): ", re.IGNORECASE)
-COMPLETE_ON_MERGE = "complete-issue-on-merge"
+COMPLETE_ON_MERGE = os.environ.get("COMPLETE_ON_MERGE_LABEL", "complete-issue-on-merge")
 
 
 def youtrack(path, method="GET", data=None):

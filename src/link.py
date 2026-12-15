@@ -16,9 +16,9 @@ from common import (
     PROJECT,
     REPO,
     TITLE,
-    project_id,
     youtrack,
 )
+from lifecycle import resolve_lifecycle
 
 REVIEW_LINK = re.compile(rf"(?m)^- \[PR #(\d+)\]\({re.escape('https://github.com/' + REPO + '/pull/')}\1\)$")
 
@@ -123,33 +123,19 @@ def link_review(issue_id, number, source, generated_description=None):
         youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", {"description": description})
 
 
-def sync_review_status(issue_id, is_draft):
-    """Synchronize the issue with the PR's current review readiness."""
-    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(name))")
-
-    current, target = ("Review", "In Progress") if is_draft else ("In Progress", "Review")
-    if not any(
-        field["name"] == "Status" and (field.get("value") or {}).get("name") == current for field in issue.get("customFields") or []
-    ):
+def sync_review_status(issue_id, is_draft, lifecycle):
+    """Move only between the project's active and review states."""
+    issue = youtrack(f"/api/issues/{issue_id}?fields=customFields(name,value(id,name,isResolved))")
+    current = lifecycle.current(issue)
+    previous, target = ("review", "active") if is_draft else ("active", "review")
+    if current["id"] != lifecycle.states[previous]["id"]:
         return
-
-    youtrack(
-        f"/api/issues/{issue_id}?fields=idReadable",
-        "POST",
-        {
-            "customFields": [
-                {
-                    "name": "Status",
-                    "$type": "StateIssueCustomField",
-                    "value": {"name": target},
-                }
-            ],
-        },
-    )
+    youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update(target))
 
 
 def link(number, complete=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
+    lifecycle = resolve_lifecycle()
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url,labels")
     source = pr["url"]
@@ -166,16 +152,10 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
             "/api/issues?fields=idReadable",
             "POST",
             {
-                "project": {"id": project_id()},
+                "project": {"id": lifecycle.project},
                 "summary": suggested_summary or pr["title"],
                 "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
-                "customFields": [
-                    {
-                        "name": "Status",
-                        "$type": "StateIssueCustomField",
-                        "value": {"name": "In Progress" if pr["isDraft"] else "Review"},
-                    }
-                ],
+                **lifecycle.update("active" if pr["isDraft"] else "review"),
             },
         )
         issue_id = issue["idReadable"]
@@ -188,7 +168,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
 
     link_review(issue_id, number, source, generated_description)
     if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
-        sync_review_status(issue_id, pr["isDraft"])
+        sync_review_status(issue_id, pr["isDraft"], lifecycle)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
         _, separator, subtitle = pr["title"].partition(" · ")

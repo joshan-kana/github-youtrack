@@ -226,7 +226,7 @@ if __name__ == "__main__":
     parser.add_argument("--description-file", help="Path to a Markdown description")
     parser.add_argument(
         "--review-event",
-        choices=("opened", "reopened", "labeled", "ready_for_review", "converted_to_draft"),
+        choices=("opened", "reopened", "labeled", "unlabeled", "ready_for_review", "converted_to_draft"),
     )
     args = parser.parse_args()
     if not os.environ.get("YOUTRACK_TOKEN"):

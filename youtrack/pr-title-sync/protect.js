@@ -4,7 +4,9 @@ const workflow = require("@jetbrains/youtrack-scripting-api/workflow");
 exports.rule = entities.Issue.onChange({
   title: "Preserve protected states during GitHub synchronization",
   guard: (ctx) =>
+    ctx.settings.protectedStates &&
     ctx.settings.syncUser &&
+    ctx.settings.stateField &&
     ctx.currentUser.id === ctx.settings.syncUser.id &&
     ctx.issue.fields.isChanged(ctx.settings.stateField),
   action: (ctx) => {
@@ -12,8 +14,6 @@ exports.rule = entities.Issue.onChange({
       .split(",")
       .map((name) => name.trim())
       .filter(Boolean);
-    workflow.check(protectedStates.length > 0, "Configure at least one protected state for GitHub synchronization");
-
     const previous = ctx.issue.fields.oldValue(ctx.settings.stateField);
     workflow.check(
       !previous || !protectedStates.includes(previous.name),

@@ -9,8 +9,7 @@ Shared integration between GitHub pull requests and YouTrack tasks.
 - Report CI failures and recoveries when the caller subscribes to `workflow_run` events.
 - Follow draft/ready transitions without overriding tasks in unrelated states.
 - Complete an eligible task after merging a PR opted into status synchronization.
-- Synchronize PR titles after issue-summary changes using the bundled YouTrack app.
-- Prevent the integration from overriding protected statuses with a transaction-level YouTrack workflow.
+- Synchronize PR titles after issue-summary changes and optionally guard protected statuses using one YouTrack app.
 
 ## Configure the action
 
@@ -28,10 +27,11 @@ The GitHub integration is a composite action. Consuming repositories own their e
 | `completed-state` | Successfully completed **resolved** state; required for `complete` |
 | `state-field` | Name of the state custom field; optional if the project has exactly one (needed only for lifecycle operations) |
 | `protected-states` | Optional newline-separated unresolved states protected from automatic completion |
-| `status-sync-label` | Caller-defined GitHub label opting a PR into draft/ready synchronization and completion on merge; required for `complete` |
+| `status-sync-label` | Caller-defined GitHub label used to include or exclude PRs from status synchronization; required for completion, opt-out mode, or adding the label |
+| `status-sync-mode` | `opt-in` (default): label enables status sync; `opt-out`: label disables it |
 | `pr-number` | PR number; required for `link` |
 | `review-event` | PR lifecycle action, for review readiness synchronization |
-| `enable-status-sync` | For `link`, opt into status synchronization and add its label to the PR (default `false`) |
+| `add-status-sync-label` | For `link`, add the configured label to the PR (default `false`); the label's effect depends on `status-sync-mode` |
 | `summary` | Optional summary when creating a task |
 | `description-file` | Optional report to include in the task |
 
@@ -48,14 +48,14 @@ For example, a project whose state field is named `Workflow` can use `Developing
     active-state: Developing
     review-state: Validating
     status-sync-label: sync-status
-    enable-status-sync: 'true'
+    add-status-sync-label: 'true'
     github-token: ${{ github.token }}
     youtrack-token: ${{ secrets.YOUTRACK_TOKEN }}
     pr-number: ${{ github.event.pull_request.number }}
     review-event: ${{ github.event.action }}
 ```
 
-For `complete`, configure the same project, URL and label, plus `completed-state` and any `protected-states`. The action uses the merge event's PR metadata and doesn't require a GitHub token. `activity` needs only the service URL, project and credentials; it never resolves lifecycle fields.
+For `complete`, configure the same project, URL, status-sync label and mode, plus `completed-state` and any `protected-states`. The action uses the merge event's PR metadata and doesn't require a GitHub token. `activity` needs only the service URL, project and credentials; it never resolves lifecycle fields.
 
 ```yaml
 - name: Complete linked task
@@ -74,39 +74,37 @@ For `complete`, configure the same project, URL and label, plus `completed-state
 
 A repository that only needs PR backlinks can omit **all lifecycle inputs** and the synchronization label. Existing issues can be linked without a state field; newly created issues use the project's default field values. YouTrack can reject creation if a mandatory field has no default.
 
+To synchronize statuses by default, use `status-sync-mode: opt-out` and `status-sync-label: no-sync-status` in **both** `link` and `complete`. PRs without that label get draft/ready status updates and completion on merge. Add `no-sync-status` to any PR that must not change its YouTrack status. For opt-in, use the default mode and label name such as `sync-status`, and add it to PRs that should synchronize. Configure the consumer's GitHub Actions event conditions to match the chosen mode; for opt-out, the completion job must handle merges *without* the exclusion label. The label only controls status operations, not backlinks, title updates or activity mirroring.
+
 A two-state project can set `active-state: Open` for status-aware `link`, `completed-state: Done` for `complete`, and omit `review-state`. Draft and ready PRs both use `Open` when opting into synchronization. Set `protected-states` for a deliberate unresolved pause, such as `HOLD`. Otherwise a merge opted into synchronization can complete the task from **any** unresolved state. Other resolved outcomes are always protected, regardless of their names.
 
-Subscribe to the relevant GitHub PR and review events in the consuming repository, not inside this action. A `pull_request_target` job that edits PR metadata must exclude forked PRs and must not check out untrusted PR source. For completion, trigger only on merged PRs with the configured status synchronization label. GitHub checks, YouTrack review readiness, and work-item completion are distinct.
+Subscribe to the relevant GitHub PR and review events in the consuming repository, not inside this action. A `pull_request_target` job that edits PR metadata must exclude forked PRs and must not check out untrusted PR source. For completion, handle labeled merges in opt-in mode or unlabeled merges in opt-out mode. GitHub checks, YouTrack review readiness, and work-item completion are distinct.
 
 ## Lifecycle safeguards
 
 When status synchronization is enabled, the action discovers the project's single-value **state-type** custom fields and the selected field's state bundle. If several state fields exist, explicitly set `state-field`. It checks only the states needed by the operation: Active/Review for linking and Completed/protected states for completion. It verifies that they exist, are unarchived, and have appropriate `isResolved` values; writes use state IDs. Backlink-only linking needs none of these settings.
 
-- Without the configured status-sync label (or `enable-status-sync: true`), new tasks use YouTrack project defaults. With synchronization enabled, a newly created task starts in `active-state` for a draft PR; for a ready PR it starts in `review-state` if configured, otherwise `active-state`.
+- When status synchronization is disabled for a PR, new tasks use YouTrack project defaults. When enabled, a newly created task starts in `active-state` for a draft PR; for a ready PR it starts in `review-state` if configured, otherwise `active-state`.
 - Draft/ready events move **only** between `active-state` and `review-state`, and only when `review-state` is configured. Other states remain untouched.
-- A merged PR carrying the configured status synchronization label can complete a task from **any unresolved state** except one configured in `protected-states`. An issue already in `completed-state` is a no-op; other resolved outcomes and protected unresolved states are preserved and cause a visible job failure rather than a silent skip.
+- A merged PR selected by the configured label mode can complete a task from **any unresolved state** except one configured in `protected-states`. An issue already in `completed-state` is a no-op; other resolved outcomes and protected unresolved states are preserved and cause a visible job failure rather than a silent skip.
 - Linking an existing issue does not require a populated or directly editable state field. If a review event encounters an empty state or a state-machine-controlled field, the backlink is still synchronized and the state transition is skipped with a log message. Completion requires a readable, directly editable state.
 - YouTrack's configured workflows and transition permissions still apply. This action only writes direct state fields; **state-machine-controlled fields require separate transition-event handling** and are not automatically transitioned. Creation also requires the target project to accept the configured initial state and any other mandatory custom fields.
 
-The status synchronization label is an explicit opt-in for initial status selection, draft/ready transitions and completion on merge. The consuming GitHub repository owns the label name and event filters. The shared action has no default label name and doesn't create repository labels. Use the same `status-sync-label` on `link` and `complete` jobs when synchronization is desired.
+The consumer chooses whether the label opts PRs into or out of initial status selection, draft/ready transitions and completion on merge. The shared action has no default label name and doesn't create repository labels. Use the same `status-sync-label` and `status-sync-mode` for `link` and `complete`. `add-status-sync-label` only adds the label; in opt-out mode, doing so **disables** synchronization for that PR.
 
-## Atomic protection for paused work
+## YouTrack app
 
-The action checks `protected-states` before submitting a completion update. That check alone cannot prevent a concurrent manual status change between the read and the write. For atomic protection, install the separate YouTrack app in `youtrack/status-guard` and attach it to each project where `sync-status` may change an issue's status.
+Install or update **one** app from `youtrack/pr-title-sync` and attach it to the supported projects. It contains two independent workflow rules: GitHub PR title synchronization and optional protection of project statuses.
 
-Configure the app's project settings:
+Configure the GitHub repository and token per project and the HTTP(S) YouTrack service URL (including any self-hosted context path) globally for title synchronization. The status guard is **off by default**. To enable it, set the following additional project settings:
 
-- **GitHub integration user:** Select the YouTrack account that owns the GitHub Actions API token. Use a dedicated account, not the same account used for manual issue changes.
-- **State field:** The exact project field updated by the action (`state-field`).
-- **Protected states:** Comma-separated exact state names, matching the values supplied to the action's newline-separated `protected-states` input. For example, `HOLD` or `On Hold, Awaiting Approval`.
+- **GitHub integration user:** The YouTrack account behind the GitHub Actions API token. Use a dedicated account so manual changes use a different identity.
+- **Status field:** The project's state field, matching `state-field` in the action.
+- **Protected states:** Comma-separated state names (for example, `HOLD`). Leave this empty to disable the guard entirely. Keep the names aligned with the action's newline-separated `protected-states`.
 
-The app rejects any attempt by that integration account to move an issue *out of* a protected state. Its rule checks the previous state within the same YouTrack transaction as the attempted update, so a manual move to `HOLD` cannot be overwritten by an in-flight status sync. A rejected request fails the GitHub Action rather than reporting successful completion. Other users can still change the state manually, subject to their project permissions and other workflows.
+The guard rejects attempts by the integration user to move an issue out of a protected state in the YouTrack update transaction. This prevents a concurrent move to `HOLD` from being overwritten by a delayed automation request, even after its earlier client-side status check. It does not block other users from deliberately changing the status, subject to their permissions and other workflows.
 
-**The atomic safeguard is active only after the app has been installed, attached to the project, and configured for the actual integration account and state field.** The repository alone does not install or activate it. Keep the action's `protected-states` as an early check, but don't mistake that client-side check for the atomic guarantee.
-
-## YouTrack title synchronization
-
-Install `youtrack/pr-title-sync` once in YouTrack, attach it to each supported project, and configure the GitHub repository and token per project and the YouTrack service URL once at the app level. HTTP(S) service URLs with self-hosted context paths are supported, consistently with the action. Only one title-sync app should be active for a given project to avoid competing updates.
+The guard becomes effective only after the updated app is installed, attached and configured with the integration account, status field and protected states. Without it, the action's `protected-states` check is an early safeguard rather than an atomic guarantee.
 
 ## Security
 

@@ -17,6 +17,7 @@ from common import (
     REPO,
     TITLE,
     project_id,
+    status_sync_enabled,
     youtrack,
 )
 from lifecycle import resolve_lifecycle
@@ -146,14 +147,15 @@ def sync_review_status(issue_id, is_draft, lifecycle):
     youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update(target))
 
 
-def link(number, sync_status=False, suggested_summary=None, review_event=None, generated_description=None):
+def link(number, add_label=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
-    if sync_status and not STATUS_SYNC_LABEL:
-        raise ValueError("status-sync-label is required to enable status synchronization")
+    if add_label and not STATUS_SYNC_LABEL:
+        raise ValueError("status-sync-label is required to add the label")
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url,labels")
-    has_sync_label = bool(STATUS_SYNC_LABEL and any(label.get("name") == STATUS_SYNC_LABEL for label in pr["labels"]))
-    lifecycle = resolve_lifecycle("active") if sync_status or has_sync_label else None
+    labels = pr["labels"] + ([{"name": STATUS_SYNC_LABEL}] if add_label else [])
+    sync_status = status_sync_enabled(labels)
+    lifecycle = resolve_lifecycle("active") if sync_status else None
     source = pr["url"]
     body = pr.get("body") or ""
     linked = LINK.search(body)
@@ -182,7 +184,7 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    if review_event and has_sync_label:
+    if review_event and sync_status:
         sync_review_status(issue_id, pr["isDraft"], lifecycle)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
@@ -197,7 +199,7 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
     if body.strip() != url:
         preserve_description(issue_id, source, body)
         changes.extend(["--body", url])
-    if sync_status:
+    if add_label:
         changes.extend(["--add-label", STATUS_SYNC_LABEL])
     if changes:
         subprocess.run(
@@ -218,7 +220,7 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("number", type=int)
-    parser.add_argument("--enable-status-sync", action="store_true")
+    parser.add_argument("--add-status-sync-label", action="store_true")
     parser.add_argument("--summary")
     parser.add_argument("--description", help="Markdown description, or - to read from stdin")
     parser.add_argument("--description-file", help="Path to a Markdown description")
@@ -235,4 +237,4 @@ if __name__ == "__main__":
     if args.description_file is not None:
         with open(args.description_file, encoding="utf-8") as report:
             description = report.read()
-    link(args.number, args.enable_status_sync, args.summary, args.review_event, description)
+    link(args.number, args.add_status_sync_label, args.summary, args.review_event, description)

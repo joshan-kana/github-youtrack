@@ -18,6 +18,25 @@
       "type": "string",
       "title": "YouTrack service URL",
       "x-scope": "GLOBAL"
+    },
+    "syncUser": {
+      "type": "object",
+      "x-entity": "User",
+      "title": "GitHub integration user",
+      "description": "YouTrack user that owns the API token used for GitHub status synchronization.",
+      "x-scope": "PROJECT"
+    },
+    "stateField": {
+      "type": "string",
+      "title": "Status field",
+      "description": "The project state field updated by the GitHub integration.",
+      "x-scope": "PROJECT"
+    },
+    "protectedStates": {
+      "type": "string",
+      "title": "Protected states",
+      "description": "Optional comma-separated state names. Leave empty to disable status protection.",
+      "x-scope": "PROJECT"
     }
   },
   "required": ["githubRepository", "githubToken", "youtrackUrl"]

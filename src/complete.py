@@ -5,7 +5,7 @@ import os
 import time
 from urllib.error import HTTPError, URLError
 
-from common import CANONICAL_TITLE, STATUS_SYNC_LABEL, ISSUE_URL, LINK, youtrack
+from common import CANONICAL_TITLE, ISSUE_URL, LINK, STATUS_SYNC_LABEL, status_sync_enabled, youtrack
 from lifecycle import resolve_lifecycle
 
 RETRY_DELAYS = (1, 2, 4)
@@ -33,13 +33,13 @@ def current_state(issue_id, lifecycle):
 
 
 def complete(event):
-    """Complete a labeled merge without overriding protected or resolved outcomes."""
+    """Complete an eligible merge without overriding protected or resolved outcomes."""
     pr = event.get("pull_request") or {}
     if not pr.get("merged"):
         return
     if not STATUS_SYNC_LABEL:
         raise ValueError("status-sync-label is required for completion mode")
-    if not any(label.get("name") == STATUS_SYNC_LABEL for label in pr.get("labels") or []):
+    if not status_sync_enabled(pr.get("labels") or []):
         return
     title = CANONICAL_TITLE.match(pr.get("title") or "")
     body = LINK.fullmatch((pr.get("body") or "").strip())

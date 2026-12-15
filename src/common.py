@@ -22,7 +22,7 @@ ISSUE_ID = rf"{re.escape(PROJECT)}-[1-9][0-9]*"
 LINK = re.compile(rf"{re.escape(ISSUE_URL)}({ISSUE_ID})\b", re.IGNORECASE)
 TITLE = re.compile(rf"\b({ISSUE_ID})\b", re.IGNORECASE)
 CANONICAL_TITLE = re.compile(rf"^({ISSUE_ID}): ", re.IGNORECASE)
-COMPLETE_ON_MERGE = os.environ.get("COMPLETE_ON_MERGE_LABEL", "complete-issue-on-merge")
+STATUS_SYNC_LABEL = os.environ.get("STATUS_SYNC_LABEL", "").strip()
 
 
 def youtrack(path, method="GET", data=None):

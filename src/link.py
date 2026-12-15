@@ -10,7 +10,7 @@ import sys
 import urllib.parse
 
 from common import (
-    COMPLETE_ON_MERGE,
+    STATUS_SYNC_LABEL,
     ISSUE_URL,
     LINK,
     PROJECT,
@@ -145,8 +145,10 @@ def sync_review_status(issue_id, is_draft, lifecycle):
     youtrack(f"/api/issues/{issue_id}?fields=idReadable", "POST", lifecycle.update(target))
 
 
-def link(number, complete=False, suggested_summary=None, review_event=None, generated_description=None):
+def link(number, sync_status=False, suggested_summary=None, review_event=None, generated_description=None):
     """Associate a PR with its issue and synchronize review metadata."""
+    if sync_status and not STATUS_SYNC_LABEL:
+        raise ValueError("status-sync-label is required to enable status synchronization")
     lifecycle = resolve_lifecycle()
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url,labels")
@@ -179,7 +181,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    if review_event and any(label["name"] == COMPLETE_ON_MERGE for label in pr["labels"]):
+    if review_event and STATUS_SYNC_LABEL and any(label["name"] == STATUS_SYNC_LABEL for label in pr["labels"]):
         sync_review_status(issue_id, pr["isDraft"], lifecycle)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():
@@ -194,8 +196,8 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
     if body.strip() != url:
         preserve_description(issue_id, source, body)
         changes.extend(["--body", url])
-    if complete:
-        changes.extend(["--add-label", COMPLETE_ON_MERGE])
+    if sync_status:
+        changes.extend(["--add-label", STATUS_SYNC_LABEL])
     if changes:
         subprocess.run(
             [
@@ -215,7 +217,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("number", type=int)
-    parser.add_argument("--complete-on-merge", action="store_true")
+    parser.add_argument("--enable-status-sync", action="store_true")
     parser.add_argument("--summary")
     parser.add_argument("--description", help="Markdown description, or - to read from stdin")
     parser.add_argument("--description-file", help="Path to a Markdown description")
@@ -232,4 +234,4 @@ if __name__ == "__main__":
     if args.description_file is not None:
         with open(args.description_file, encoding="utf-8") as report:
             description = report.read()
-    link(args.number, args.complete_on_merge, args.summary, args.review_event, description)
+    link(args.number, args.enable_status_sync, args.summary, args.review_event, description)

@@ -31,18 +31,17 @@ inputs:
   protected-states:
     description: Optional newline-separated unresolved states protected from completion on merge
     required: false
-  completion-label:
-    description: GitHub label that opts a PR into task completion on merge
+  status-sync-label:
+    description: GitHub label that opts a PR into YouTrack status synchronization, including completion on merge
     required: false
-    default: complete-issue-on-merge
   pr-number:
     description: Pull request number (required for link)
     required: false
   review-event:
     description: Pull request lifecycle event
     required: false
-  complete-on-merge:
-    description: Add the completion label to a linked pull request
+  enable-status-sync:
+    description: Add the configured status synchronization label to a linked pull request
     required: false
     default: 'false'
   summary:
@@ -66,11 +65,11 @@ runs:
         YOUTRACK_REVIEW_STATE: ${{ inputs.review-state }}
         YOUTRACK_COMPLETED_STATE: ${{ inputs.completed-state }}
         YOUTRACK_PROTECTED_STATES: ${{ inputs.protected-states }}
-        COMPLETE_ON_MERGE_LABEL: ${{ inputs.completion-label }}
+        STATUS_SYNC_LABEL: ${{ inputs.status-sync-label }}
         INTEGRATION_MODE: ${{ inputs.mode }}
         PR_NUMBER: ${{ inputs.pr-number }}
         REVIEW_EVENT: ${{ inputs.review-event }}
-        COMPLETE_ON_MERGE: ${{ inputs.complete-on-merge }}
+        ENABLE_STATUS_SYNC: ${{ inputs.enable-status-sync }}
         SUGGESTED_SUMMARY: ${{ inputs.summary }}
         DESCRIPTION_FILE: ${{ inputs.description-file }}
         INTEGRATION_DIR: ${{ github.action_path }}
@@ -81,7 +80,7 @@ runs:
             [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo '::error::A PR number is required'; exit 1; }
             args=("$PR_NUMBER")
             [[ -z "$REVIEW_EVENT" || "$REVIEW_EVENT" == edited ]] || args+=(--review-event "$REVIEW_EVENT")
-            [[ "$COMPLETE_ON_MERGE" != true ]] || args+=(--complete-on-merge)
+            [[ "$ENABLE_STATUS_SYNC" != true ]] || args+=(--enable-status-sync)
             [[ -z "$SUGGESTED_SUMMARY" ]] || args+=(--summary "$SUGGESTED_SUMMARY")
             [[ -z "$DESCRIPTION_FILE" ]] || args+=(--description-file "$DESCRIPTION_FILE")
             python3 "$INTEGRATION_DIR/src/link.py" "${args[@]}"

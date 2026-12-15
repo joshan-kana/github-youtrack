@@ -14,19 +14,19 @@ inputs:
     description: GitHub API token (link and activity modes)
     required: false
   youtrack-url:
-    description: YouTrack service origin
+    description: YouTrack service URL (may include a self-hosted context path)
     required: true
   state-field:
     description: State field name (optional if the project has exactly one state field)
     required: false
   active-state:
-    description: Unresolved state for work in progress (required for link and complete)
+    description: Unresolved state used by link mode when status sync is enabled
     required: false
   review-state:
     description: Optional unresolved state for review readiness; omit to keep all PRs in active-state
     required: false
   completed-state:
-    description: Resolved state indicating successful completion (required for link and complete)
+    description: Resolved state indicating successful completion (required for complete mode)
     required: false
   protected-states:
     description: Optional newline-separated unresolved states protected from completion on merge

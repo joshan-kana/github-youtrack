@@ -49,7 +49,7 @@ def complete(event):
     if (pr.get("body") or "").strip() != ISSUE_URL + issue_id:
         raise ValueError("The PR body must contain only the canonical issue URL")
 
-    lifecycle = resolve_lifecycle()
+    lifecycle = resolve_lifecycle("completed")
     completed = lifecycle.states["completed"]["id"]
     for attempt in range(len(RETRY_DELAYS) + 1):
         state = current_state(issue_id, lifecycle)

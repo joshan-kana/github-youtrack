@@ -16,6 +16,7 @@ from common import (
     PROJECT,
     REPO,
     TITLE,
+    project_id,
     youtrack,
 )
 from lifecycle import resolve_lifecycle
@@ -149,9 +150,10 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
     """Associate a PR with its issue and synchronize review metadata."""
     if sync_status and not STATUS_SYNC_LABEL:
         raise ValueError("status-sync-label is required to enable status synchronization")
-    lifecycle = resolve_lifecycle()
     os.environ["PR_NUMBER"] = str(number)
     pr = github("title,body,isDraft,url,labels")
+    has_sync_label = bool(STATUS_SYNC_LABEL and any(label.get("name") == STATUS_SYNC_LABEL for label in pr["labels"]))
+    lifecycle = resolve_lifecycle("active") if sync_status or has_sync_label else None
     source = pr["url"]
     body = pr.get("body") or ""
     linked = LINK.search(body)
@@ -162,16 +164,15 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
         description = body.strip()
         if description:
             description += "\n\n"
-        issue = youtrack(
-            "/api/issues?fields=idReadable,summary",
-            "POST",
-            {
-                "project": {"id": lifecycle.project},
-                "summary": suggested_summary or pr["title"],
-                "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
-                **lifecycle.update("active" if pr["isDraft"] or "review" not in lifecycle.states else "review"),
-            },
-        )
+        payload = {
+            "project": {"id": lifecycle.project if lifecycle else project_id()},
+            "summary": suggested_summary or pr["title"],
+            "description": description + f"## Code reviews\n\n- [PR #{number}]({source})",
+        }
+        if lifecycle:
+            state = "active" if pr["isDraft"] or "review" not in lifecycle.states else "review"
+            payload.update(lifecycle.update(state))
+        issue = youtrack("/api/issues?fields=idReadable,summary", "POST", payload)
         issue_id = issue["idReadable"]
         body = ""
     else:
@@ -181,7 +182,7 @@ def link(number, sync_status=False, suggested_summary=None, review_event=None, g
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)
-    if review_event and STATUS_SYNC_LABEL and any(label["name"] == STATUS_SYNC_LABEL for label in pr["labels"]):
+    if review_event and has_sync_label:
         sync_review_status(issue_id, pr["isDraft"], lifecycle)
     title = issue_id + ": " + " ".join(issue["summary"].split())
     if titled and titled.group(1).lower() == issue_id.lower():

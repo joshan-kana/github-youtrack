@@ -5,8 +5,6 @@ import urllib.parse
 
 from common import project_id, youtrack
 
-ROLES = ("active", "completed")
-
 
 def pages(path, fields):
     """Read a complete YouTrack collection, including projects with many fields or states."""
@@ -53,18 +51,21 @@ class Lifecycle:
         return value
 
 
-def resolve_lifecycle():
-    """Match explicit role names to unarchived states in exactly one state field."""
-    configured = {}
-    for role in ROLES:
-        name = os.environ.get(f"YOUTRACK_{role.upper()}_STATE", "").strip()
-        if not name:
-            raise ValueError(f"YOUTRACK_{role.upper()}_STATE must be configured")
-        configured[role] = name
-    review = os.environ.get("YOUTRACK_REVIEW_STATE", "").strip()
-    if review:
-        configured["review"] = review
-    protected_names = [name.strip() for name in os.environ.get("YOUTRACK_PROTECTED_STATES", "").splitlines() if name.strip()]
+def resolve_lifecycle(role):
+    """Resolve the configured states needed by this lifecycle operation."""
+    value = os.environ.get(f"YOUTRACK_{role.upper()}_STATE", "").strip()
+    if not value:
+        raise ValueError(f"YOUTRACK_{role.upper()}_STATE must be configured")
+    configured = {role: value}
+    if role == "active":
+        review = os.environ.get("YOUTRACK_REVIEW_STATE", "").strip()
+        if review:
+            configured["review"] = review
+    protected_names = []
+    if role == "completed":
+        protected_names = [
+            name.strip() for name in os.environ.get("YOUTRACK_PROTECTED_STATES", "").splitlines() if name.strip()
+        ]
     roles = list(configured.items()) + [("protected", name) for name in protected_names]
     if len({name for _, name in roles}) != len(roles):
         raise ValueError("Lifecycle roles and protected states must have distinct names")

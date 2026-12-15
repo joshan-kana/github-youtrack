@@ -68,13 +68,14 @@ The action discovers the project's single-value **state-type** custom fields and
 - A new PR starts in `active-state` when draft or when `review-state` is not configured; otherwise ready PRs start in `review-state`.
 - Draft/ready events move **only** between `active-state` and `review-state`, and only when `review-state` is configured. Other states remain untouched.
 - A labeled merged PR can complete a task from **any unresolved state** except one configured in `protected-states`. An issue already in `completed-state` is a no-op; other resolved outcomes and protected unresolved states are preserved and cause a visible job failure rather than a silent skip.
-- YouTrack's configured workflows and transition permissions still apply. This action supports direct state-field updates; **state-machine-controlled fields require separate transition-event handling** and are unsupported by lifecycle operations. For an existing issue, the action checks state-field compatibility before modifying its description, backlinks or PR metadata.
+- Linking an existing issue does not require a populated or directly editable state field. If a review event encounters an empty state or a state-machine-controlled field, the backlink is still synchronized and the state transition is skipped with a log message. Completion requires a readable, directly editable state.
+- YouTrack's configured workflows and transition permissions still apply. This action only writes direct state fields; **state-machine-controlled fields require separate transition-event handling** and are not automatically transitioned. Creation also requires the target project to accept the configured initial state and any other mandatory custom fields.
 
-The completion label must already exist in the consuming GitHub repository if `complete-on-merge: true` is used; the action does not create repository labels. Changing a project's workflow names means changing the action inputs, not the shared integration code. Consumers upgrading from an earlier action revision must explicitly supply `youtrack-url`, `active-state`, and `completed-state`, along with any applicable `review-state` and `protected-states` configuration. No existing YouTrack records are migrated.
+The completion label must already exist in the consuming GitHub repository if `complete-on-merge: true` is used; the action does not create repository labels. Configure `youtrack-url`, `active-state`, and `completed-state`, along with any applicable `review-state` and `protected-states`, in each consuming repository.
 
 ## YouTrack title synchronization
 
-Install `youtrack/pr-title-sync` once in YouTrack, attach it to each supported project, and configure the GitHub repository and token per project and the YouTrack URL once at the app level. Deactivate older title-sync apps before activating the shared app to avoid competing updates.
+Install `youtrack/pr-title-sync` once in YouTrack, attach it to each supported project, and configure the GitHub repository and token per project and the YouTrack URL once at the app level. Only one title-sync app should be active for a given project to avoid competing updates.
 
 ## Security
 

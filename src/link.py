@@ -128,6 +128,16 @@ def sync_review_status(issue_id, is_draft, lifecycle):
     if "review" not in lifecycle.states:
         return
     issue = youtrack(f"/api/issues/{issue_id}?fields=customFields($type,name,value(id,name,isResolved))")
+    fields = [field for field in issue.get("customFields") or [] if field.get("name") == lifecycle.field_name]
+    if len(fields) != 1:
+        print(f"Review state sync skipped for {issue_id}: state field unavailable")
+        return
+    if fields[0].get("$type") != "StateIssueCustomField":
+        print(f"Review state sync skipped for {issue_id}: field does not support direct state updates")
+        return
+    if fields[0].get("value") is None:
+        print(f"Review state sync skipped for {issue_id}: state has no value")
+        return
     current = lifecycle.current(issue)
     previous, target = ("review", "active") if is_draft else ("active", "review")
     if current["id"] != lifecycle.states[previous]["id"]:
@@ -151,7 +161,7 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
         if description:
             description += "\n\n"
         issue = youtrack(
-            "/api/issues?fields=idReadable",
+            "/api/issues?fields=idReadable,summary",
             "POST",
             {
                 "project": {"id": lifecycle.project},
@@ -162,11 +172,10 @@ def link(number, complete=False, suggested_summary=None, review_event=None, gene
         )
         issue_id = issue["idReadable"]
         body = ""
-
-    issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary,customFields($type,name,value(id,name,isResolved))")
+    else:
+        issue = youtrack(f"/api/issues/{issue_id}?fields=idReadable,summary")
     if issue["idReadable"].lower() != issue_id.lower():
         raise ValueError("Task identity mismatch")
-    lifecycle.current(issue)
     issue_id = issue["idReadable"]
 
     link_review(issue_id, number, source, generated_description)

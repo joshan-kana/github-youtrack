@@ -22,3 +22,6 @@ jobs:
           python3 -m json.tool youtrack/pr-title-sync/manifest.json > /dev/null
           python3 -m json.tool youtrack/pr-title-sync/settings.json > /dev/null
           node --check youtrack/pr-title-sync/sync.js
+          python3 -m json.tool youtrack/status-guard/manifest.json > /dev/null
+          python3 -m json.tool youtrack/status-guard/settings.json > /dev/null
+          node --check youtrack/status-guard/protect.js

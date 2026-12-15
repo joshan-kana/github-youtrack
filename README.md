@@ -10,6 +10,7 @@ Shared integration between GitHub pull requests and YouTrack tasks.
 - Follow draft/ready transitions without overriding tasks in unrelated states.
 - Complete an eligible task after merging a PR opted into status synchronization.
 - Synchronize PR titles after issue-summary changes using the bundled YouTrack app.
+- Prevent the integration from overriding protected statuses with a transaction-level YouTrack workflow.
 
 ## Configure the action
 
@@ -88,6 +89,20 @@ When status synchronization is enabled, the action discovers the project's singl
 - YouTrack's configured workflows and transition permissions still apply. This action only writes direct state fields; **state-machine-controlled fields require separate transition-event handling** and are not automatically transitioned. Creation also requires the target project to accept the configured initial state and any other mandatory custom fields.
 
 The status synchronization label is an explicit opt-in for initial status selection, draft/ready transitions and completion on merge. The consuming GitHub repository owns the label name and event filters. The shared action has no default label name and doesn't create repository labels. Use the same `status-sync-label` on `link` and `complete` jobs when synchronization is desired.
+
+## Atomic protection for paused work
+
+The action checks `protected-states` before submitting a completion update. That check alone cannot prevent a concurrent manual status change between the read and the write. For atomic protection, install the separate YouTrack app in `youtrack/status-guard` and attach it to each project where `sync-status` may change an issue's status.
+
+Configure the app's project settings:
+
+- **GitHub integration user:** Select the YouTrack account that owns the GitHub Actions API token. Use a dedicated account, not the same account used for manual issue changes.
+- **State field:** The exact project field updated by the action (`state-field`).
+- **Protected states:** Comma-separated exact state names, matching the values supplied to the action's newline-separated `protected-states` input. For example, `HOLD` or `On Hold, Awaiting Approval`.
+
+The app rejects any attempt by that integration account to move an issue *out of* a protected state. Its rule checks the previous state within the same YouTrack transaction as the attempted update, so a manual move to `HOLD` cannot be overwritten by an in-flight status sync. A rejected request fails the GitHub Action rather than reporting successful completion. Other users can still change the state manually, subject to their project permissions and other workflows.
+
+**The atomic safeguard is active only after the app has been installed, attached to the project, and configured for the actual integration account and state field.** The repository alone does not install or activate it. Keep the action's `protected-states` as an early check, but don't mistake that client-side check for the atomic guarantee.
 
 ## YouTrack title synchronization
 

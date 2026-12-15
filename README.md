@@ -47,7 +47,7 @@ For example, a project whose state field is named `Workflow` can use `Developing
     active-state: Developing
     review-state: Validating
     completed-state: Delivered
-    status-sync-label: sync-work-item-status
+    status-sync-label: sync-status
     enable-status-sync: 'true'
     protected-states: |
       On Hold
